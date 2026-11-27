@@ -31,8 +31,9 @@ dependencies = [
 vec = ["sqlite-vec>=0.1.6"]
 
 [dependency-groups]
-dev = ["pytest>=8.0.0", "pytest-asyncio>=0.24.0", "pyinstaller>=6.1.0"]  # PyInstaller: single-binary compiler for distribution (default)
+dev = ["pytest>=8.0.0", "pytest-asyncio>=0.24.0", "pyinstaller>=6.1.0", "bandit>=1.7.0", "pip-audit>=2.7.0"]  # PyInstaller: single-binary compiler (default); bandit/pip-audit: security scanning
 # nuitka>=2.0.0  # Nuitka: alternative single-binary compiler (slower, smaller binary size)
+# syft, trivy: installed via system package manager in CI (not Python packages)
 
 [project.scripts]
 raphael = "raphael.cli:main"

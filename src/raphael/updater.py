@@ -23,6 +23,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -53,6 +54,7 @@ class UpdateInfo:
     checksum_sha256: str
     checksum_sha512: str
     bsdiff_patch_url: str | None = None
+    bsdiff_base_version: str | None = None
     release_notes: str | None = None
     published_at: str | None = None
     size_bytes: int | None = None
@@ -115,6 +117,19 @@ class BinaryUpdater:
         if not platform_asset:
             return None
 
+        # Find bsdiff delta patch for this platform (optional)
+        bsdiff_url = None
+        base_version = None
+        for asset in assets:
+            name = asset.get("name", "").lower()
+            if suffix in name and name.endswith(".bsdiff"):
+                bsdiff_url = asset["browser_download_url"]
+                # Extract base version from filename like rph-windows-x64.exe.v0.1.0.bsdiff
+                m = re.search(r"v(\d+\.\d+\.\d+)", name)
+                if m:
+                    base_version = m.group(1)
+                break
+
         return UpdateInfo(
             version=latest_tag,
             channel=channel,
@@ -122,7 +137,8 @@ class BinaryUpdater:
             signature_url=platform_asset["browser_download_url"] + ".sig",
             checksum_sha256=platform_asset.get("checksum_sha256", ""),
             checksum_sha512=platform_asset.get("checksum_sha512", ""),
-            bsdiff_patch_url=None,  # populated if delta patch available
+            bsdiff_patch_url=bsdiff_url,
+            bsdiff_base_version=base_version,
             release_notes=data.get("body"),
             published_at=data.get("published_at"),
             size_bytes=platform_asset.get("size"),
@@ -133,7 +149,11 @@ class BinaryUpdater:
 
         previous = self._current_version()
 
-        # Download to temp file
+        # Try bsdiff delta patch first (smaller download)
+        if info.bsdiff_patch_url and info.bsdiff_base_version == previous:
+            return self._apply_bsdiff_patch(info)
+
+        # Download full binary to temp file
         with tempfile.NamedTemporaryFile(
             prefix="rph-update-", suffix=".bin", delete=False
         ) as tmp:
@@ -186,6 +206,80 @@ class BinaryUpdater:
         finally:
             tmp_path.unlink(missing_ok=True)
 
+    def _apply_bsdiff_patch(self, info: UpdateInfo) -> UpdateResult:
+        """Apply a bsdiff delta patch to the current binary.
+
+        Downloads the bsdiff patch, applies it to the current binary using
+        the `bsdiff`/`bspatch` command-line tool, then atomically replaces.
+        """
+        previous = self._current_version()
+        current_binary = Path(sys.executable)
+
+        with tempfile.NamedTemporaryFile(
+            prefix="rph-patch-", suffix=".bsdiff", delete=False
+        ) as tmp:
+            patch_path = Path(tmp.name)
+
+        patched_path = Path(tempfile.mktemp(prefix="rph-patched-", suffix=".bin"))
+
+        try:
+            # Download the bsdiff patch
+            self._download(info.bsdiff_patch_url, patch_path)
+
+            # Apply patch: bspatch old new patch
+            import subprocess as _subprocess
+
+            result = _subprocess.run(
+                ["bspatch", str(current_binary), str(patched_path), str(patch_path)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if result.returncode != 0:
+                return UpdateResult(
+                    ok=False,
+                    message=f"bsdiff patch failed: {result.stderr.strip()}",
+                    version=info.version,
+                    previous_version=previous,
+                )
+
+            # Verify checksum of patched binary if available
+            if info.checksum_sha256:
+                actual = self._sha256_file(patched_path)
+                if actual != info.checksum_sha256:
+                    return UpdateResult(
+                        ok=False,
+                        message=f"patched checksum mismatch: expected {info.checksum_sha256}, got {actual}",
+                        version=info.version,
+                        previous_version=previous,
+                    )
+
+            # Atomic replace
+            self._atomic_replace(patched_path)
+            patched_path = None  # Prevent cleanup from removing it
+
+            # Record in DB
+            self._record_update(info.version, previous)
+
+            return UpdateResult(
+                ok=True,
+                message=f"updated to v{info.version} (bsdiff delta)",
+                version=info.version,
+                previous_version=previous,
+                applied_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            )
+        except Exception as exc:  # noqa: BLE001
+            return UpdateResult(
+                ok=False,
+                message=f"bsdiff update failed: {exc}",
+                version=info.version,
+                previous_version=previous,
+            )
+        finally:
+            patch_path.unlink(missing_ok=True)
+            if patched_path is not None:
+                patched_path.unlink(missing_ok=True)
+
     def rollback(self, target_version: str | None = None) -> UpdateResult:
         """Rollback to a previous version.
 
@@ -231,7 +325,11 @@ class BinaryUpdater:
         return parse(candidate) > parse(current)
 
     def _find_platform_asset(self, assets: list[dict]) -> dict | None:
-        """Find the release asset matching the current platform."""
+        """Find the release asset matching the current platform.
+
+        Excludes sidecar files (.sig, .sha256, .sha512, .bsdiff) so only
+        the actual binary is returned.
+        """
 
         import platform as _platform
 
@@ -247,9 +345,13 @@ class BinaryUpdater:
         else:
             return None
 
+        # Sidecar extensions that should NOT be treated as the binary itself
+        sidecar_exts = (".sig", ".sigbundle", ".sha256", ".sha512", ".bsdiff")
+
         for asset in assets:
             name = asset.get("name", "").lower()
-            if suffix in name:
+            # Must match platform suffix and not be a sidecar file
+            if suffix in name and not name.endswith(sidecar_exts):
                 return asset
         return None
 
@@ -369,6 +471,8 @@ def check_update_cmd(settings: Settings, channel: str = "stable") -> int:
     print(f"[report] Update available: v{info.version} (current: {updater._current_version()})")
     print(f"  Channel: {info.channel}")
     print(f"  Size: {info.size_bytes or 'unknown'} bytes")
+    if info.bsdiff_patch_url:
+        print(f"  Delta: bsdiff patch available (from v{info.bsdiff_base_version or 'unknown'})")
     if info.release_notes:
         # Print first line of release notes
         first_line = info.release_notes.split("\n")[0] if info.release_notes else ""
@@ -396,6 +500,10 @@ def apply_update_cmd(settings: Settings, channel: str = "stable") -> int:
         return 0
 
     print(f"[report] Updating to v{info.version}...")
+    if info.bsdiff_patch_url and info.bsdiff_base_version == updater._current_version():
+        print(f"  Method: bsdiff delta (from v{info.bsdiff_base_version})")
+    else:
+        print("  Method: full binary")
     result = updater.apply_update(info)
 
     if result.ok:

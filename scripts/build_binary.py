@@ -63,6 +63,7 @@ PLATFORMS = {
 DATA_FILES = [
     "pdk/raphael-plugin-schema.json",
     "docs/adr/ADR-001-plugin-architecture.md",
+    "plugins/",       # Core plugin pack (zotero, obsidian, scrivener, academic-cite, screenplay, export, git-sync)
     "src/raphael/themes/",       # TUI themes (if any)
     "src/raphael/locales/",      # Fluent i18n files (if any)
 ]

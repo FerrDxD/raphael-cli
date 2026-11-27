@@ -120,6 +120,20 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT
 );
+
+CREATE TABLE IF NOT EXISTS binary_updates (
+    version TEXT PRIMARY KEY,
+    channel TEXT DEFAULT 'stable',
+    download_url TEXT NOT NULL,
+    signature_url TEXT NOT NULL,
+    checksum_sha256 TEXT NOT NULL,
+    checksum_sha512 TEXT NOT NULL,
+    bsdiff_patch_url TEXT,
+    release_notes TEXT,
+    published_at DATETIME NOT NULL,
+    applied_at DATETIME,
+    rollback_version TEXT
+);
 """
 
 

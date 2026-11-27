@@ -61,6 +61,7 @@ COMMANDS = {
     "ingest",
     "list",
     "open",
+    "plugin",
     "reindex",
     "rm",
     "search",
@@ -68,6 +69,8 @@ COMMANDS = {
     "split",
     "status",
     "synth",
+    "self-update",
+    "sync",
     "tui",
 }
 
@@ -1135,6 +1138,32 @@ def sync(
     else:
         error(result.message)
         raise typer.Exit(code=1)
+
+
+@app.command("self-update")
+def self_update(
+    action: str = typer.Argument("check", help="check | apply | rollback"),
+    channel: str = typer.Option("stable", "--channel", "-c", help="stable | beta | nightly"),
+) -> None:
+    """Binary auto-update (M4 milestone).
+
+    Check, apply, or rollback RAPHAEL binary updates. Every download is
+    verified with cosign/sigstore signature + SHA256/SHA512 checksum before
+    being applied atomically.
+    """
+
+    from raphael.updater import apply_update_cmd, check_update_cmd, rollback_cmd
+
+    settings = load_settings()
+
+    if action == "check":
+        raise typer.Exit(code=check_update_cmd(settings, channel=channel))
+    elif action == "apply":
+        raise typer.Exit(code=apply_update_cmd(settings, channel=channel))
+    elif action == "rollback":
+        raise typer.Exit(code=rollback_cmd(settings))
+    else:
+        _fail(f"aksi self-update tidak dikenal: {action}")
 
 
 # ----------------------------------------------------------------------

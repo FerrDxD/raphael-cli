@@ -48,7 +48,7 @@ class PluginManifest(BaseModel):
     capabilities: dict[str, str]  # capability_type -> capability_name
     permissions: dict[str, list[str]] = Field(default_factory=dict)
     resources: dict[str, Any] = Field(default_factory=dict)
-    entry_points: dict[str, str] = Field(default_factory=dict)
+    entry_points: dict[str, str | list[str]] = Field(default_factory=dict)
     i18n: dict[str, str] = Field(default_factory=dict)
     plugin_ui: dict[str, Any] = Field(default_factory=dict)
 

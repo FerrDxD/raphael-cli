@@ -156,9 +156,12 @@
     },
     "entry_points": {
       "type": "object",
-      "description": "Mapping capability_name -> implementation path. For Python: 'module.path:ClassName'. For other languages: 'command:executable args'.",
+      "description": "Mapping capability_name -> implementation. Value can be a string (command line) or array of strings (argv list). For Python: ['module.path', 'ClassName'] or command:['python', '-m', 'module'].",
       "additionalProperties": {
-        "type": "string"
+        "oneOf": [
+          { "type": "string" },
+          { "type": "array", "items": { "type": "string" } }
+        ]
       }
     },
     "i18n": {

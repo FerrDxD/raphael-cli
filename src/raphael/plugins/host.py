@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import signal
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -117,7 +119,7 @@ class PluginProcess:
             shutdown = JSONRPCRequest(
                 id="shutdown", method="shutdown", params={}
             ).model_dump()
-            self.proc.stdin.write(json.dumps(shutdown) + "\n")  # type: ignore[union-attr]
+            self.proc.stdin.write((json.dumps(shutdown) + "\n").encode("utf-8"))  # type: ignore[union-attr]
             self.proc.stdin.flush()  # type: ignore[union-attr]
         except (BrokenPipeError, OSError):
             pass
@@ -239,13 +241,36 @@ class PluginHost:
 
     def spawn(self, manifest: PluginManifest) -> PluginProcess:
         """Spawn a sandboxed plugin subprocess and complete handshake."""
-        exe = manifest.entry_points.get(
-            manifest.capabilities and list(manifest.capabilities.values())[0] or "",
-            "",
-        )
-        # Determine command: for Python plugins use module path; otherwise command
-        if exe.startswith("command:"):
-            cmd = exe[len("command:") :].split()
+        # Use the first entry point to start the plugin process.
+        # A plugin process handles all its declared capabilities internally.
+        entry_values = list(manifest.entry_points.values())
+        exe = entry_values[0] if entry_values else ""
+
+        # Determine command: string or list
+        if isinstance(exe, list):
+            cmd = exe
+        elif exe.startswith("command:"):
+            raw = exe[len("command:"):]
+            if sys.platform == "win32":
+                # Windows: shlex doesn't handle spaces in paths well.
+                # Parse manually: split on spaces, respecting double quotes.
+                parts = []
+                current = []
+                in_quotes = False
+                for ch in raw:
+                    if ch == '"':
+                        in_quotes = not in_quotes
+                    elif ch == " " and not in_quotes:
+                        if current:
+                            parts.append("".join(current))
+                            current = []
+                    else:
+                        current.append(ch)
+                if current:
+                    parts.append("".join(current))
+                cmd = parts
+            else:
+                cmd = shlex.split(raw)
         else:
             # Default: python -m <module>
             module_path = exe.split(":")[0].rsplit(".", 1)[0]
@@ -266,8 +291,6 @@ class PluginHost:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=env,
-                text=True,
-                bufsize=1,
             )
         except (OSError, FileNotFoundError) as exc:
             raise PluginSpawnError(
@@ -307,7 +330,7 @@ class PluginHost:
                 "protocol_version": process.manifest.protocol_version,
             },
         )
-        process.proc.stdin.write(init_req.model_dump_json() + "\n")
+        process.proc.stdin.write((init_req.model_dump_json() + "\n").encode("utf-8"))
         process.proc.stdin.flush()
 
         deadline = time.monotonic() + self.HANDSHAKE_TIMEOUT
@@ -317,7 +340,10 @@ class PluginHost:
                 time.sleep(0.05)
                 continue
             try:
-                resp = JSONRPCResponse.model_validate_json(line)
+                text = line.decode("utf-8").strip()
+                if not text:
+                    continue
+                resp = JSONRPCResponse.model_validate_json(text)
             except Exception:
                 continue
             if resp.id == init_req.id and resp.error is None:
@@ -417,7 +443,7 @@ class PluginHost:
         )
 
         assert process.proc.stdin and process.proc.stdout
-        process.proc.stdin.write(req.model_dump_json() + "\n")
+        process.proc.stdin.write((req.model_dump_json() + "\n").encode("utf-8"))
         process.proc.stdin.flush()
 
         deadline = time.monotonic() + timeout
@@ -427,7 +453,10 @@ class PluginHost:
                 time.sleep(0.05)
                 continue
             try:
-                resp = JSONRPCResponse.model_validate_json(line)
+                text = line.decode("utf-8").strip()
+                if not text:
+                    continue
+                resp = JSONRPCResponse.model_validate_json(text)
             except Exception:
                 continue
             if resp.id == req.id:
@@ -472,7 +501,7 @@ class PluginHost:
     def _ping(self, process: PluginProcess) -> None:
         req = JSONRPCRequest(id="ping", method="ping", params={})
         assert process.proc.stdin and process.proc.stdout
-        process.proc.stdin.write(req.model_dump_json() + "\n")
+        process.proc.stdin.write((req.model_dump_json() + "\n").encode("utf-8"))
         process.proc.stdin.flush()
         deadline = time.monotonic() + 5.0
         while time.monotonic() < deadline:
@@ -481,7 +510,10 @@ class PluginHost:
                 time.sleep(0.05)
                 continue
             try:
-                resp = JSONRPCResponse.model_validate_json(line)
+                text = line.decode("utf-8").strip()
+                if not text:
+                    continue
+                resp = JSONRPCResponse.model_validate_json(text)
             except Exception:
                 continue
             if resp.id == "ping" and resp.error is None:

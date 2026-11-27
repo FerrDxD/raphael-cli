@@ -864,6 +864,93 @@ def tui() -> None:
     run_tui()
 
 
+@app.command("plugin")
+def plugin(
+    action: str = typer.Argument("list", help="install | list | info"),
+    name: str = typer.Argument("", help="Plugin name (for install/info)."),
+) -> None:
+    """Plugin management: install, list, info."""
+
+    from pathlib import Path
+    import shutil
+
+    settings = load_settings()
+    settings.ensure_dirs()
+    plugin_dir = settings.home / "plugins"
+    plugin_dir.mkdir(parents=True, exist_ok=True)
+
+    if action == "list":
+        host = PluginHost(
+            vault_path=settings.vault_dir,
+            db_path=settings.db_path,
+        )
+        manifests = host.discover_plugins()
+        if not manifests:
+            notice("Belum ada plugin terpasang.")
+            return
+        table = Table(box=None, show_edge=False, pad_edge=False)
+        table.add_column("Name", style="cyan", no_wrap=True)
+        table.add_column("Version", style="muted", no_wrap=True)
+        table.add_column("Capabilities", style="white")
+        for m in manifests:
+            table.add_row(m.name, m.version, ", ".join(m.capabilities.values()))
+        get_console().print(table)
+        return
+
+    if action == "install":
+        if not name:
+            _fail("berikan nama plugin: rph plugin install <nama>")
+            return
+        src = Path(name)
+        if not src.exists():
+            _fail(f"plugin tidak ditemukan: {name}")
+            return
+        manifest_file = src / "raphael-plugin.toml"
+        if not manifest_file.exists():
+            _fail(f"{name} tidak memiliki raphael-plugin.toml")
+            return
+        dst = plugin_dir / name
+        if dst.exists():
+            _fail(f"plugin {name} sudah terpasang. Hapus dulu atau ganti nama.")
+            return
+        shutil.copytree(src, dst)
+        # Enable the plugin (spawn + handshake) so it's immediately available
+        host = PluginHost(
+            vault_path=settings.vault_dir,
+            db_path=settings.db_path,
+        )
+        import tomllib
+
+        manifest_file = dst / "raphael-plugin.toml"
+        data = tomllib.loads(manifest_file.read_text(encoding="utf-8"))
+        manifest = PluginManifest(**data)
+        proc = host.enable(manifest, plugin_dir=dst)
+        report(f"Plugin {name} terpasang ke {dst} dan diaktifkan.")
+        notice("Jalankan 'rph daemon restart' untuk memuat plugin baru.")
+        return
+
+    if action == "info":
+        if not name:
+            _fail("berikan nama plugin: rph plugin info <nama>")
+            return
+        dst = plugin_dir / name
+        manifest_file = dst / "raphael-plugin.toml"
+        if not manifest_file.exists():
+            _fail(f"plugin {name} tidak terpasang.")
+            return
+        import tomllib
+
+        data = tomllib.loads(manifest_file.read_text(encoding="utf-8"))
+        p = data.get("plugin", {})
+        caps = data.get("capabilities", {})
+        get_console().print(f"[cyan]{p.get('name', name)}[/] v{p.get('version', '?')}")
+        get_console().print(f"  Deskripsi: {p.get('description', '-')}")
+        get_console().print(f"  Capabilities: {', '.join(caps.values()) or '-'}")
+        return
+
+    _fail(f"perintah plugin tidak dikenal: {action}")
+
+
 # ----------------------------------------------------------------------
 # Chant Annulment: bare text input
 # ----------------------------------------------------------------------

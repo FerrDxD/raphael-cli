@@ -1,0 +1,36 @@
+[plugin]
+name = "zotero"
+version = "0.1.0"
+description = "Zotero reference manager integration for academic research"
+author = "RAPHAEL Team"
+license = "MIT"
+repository = "https://github.com/FerrDxD/raphael-cli/tree/main/plugins/zotero"
+raphael_version = ">=0.4.0,<1.0.0"
+protocol_version = "1.0.0"
+min_sandbox_version = "1"
+
+[capabilities]
+retriever = "zotero_retriever"
+
+[permissions]
+filesystem_read = ["~/.zotero/", "~/Zotero/"]
+filesystem_write = ["~/.raphael/vault/references/zotero/"]
+network = []
+
+[resources]
+cpu_percent = 25
+memory_mb = 256
+pids = 10
+timeout_seconds = 30
+
+[entry_points]
+retriever = ["python", "-m", "zotero.retriever"]
+
+[i18n]
+description_id = "Integrasi Zotero untuk manajemen referensi akademik"
+description_en = "Zotero integration for academic reference management"
+
+[plugin.ui]
+tui_panel_title = "Zotero Citations"
+tui_panel_icon = "📚"
+tui_panel_default_layout = "right"

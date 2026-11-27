@@ -36,7 +36,7 @@ def handle_request(line: str) -> str | None:
             }
         )
 
-    if method == "retrieve.test_plugin_retriever":
+    if method.startswith("retrieve."):
         params = req.get("params", {})
         query = params.get("query", "")
         token = params.get("_token", "")
@@ -57,7 +57,7 @@ def handle_request(line: str) -> str | None:
                     "hits": [
                         {
                             "note_id": "plugin-note-1",
-                            "title": f"Plugin hit for: {query[:30]}",
+                            "title": f"Plugin hit for: {query[:40]}",
                             "score": 0.95,
                             "match_snippet": "plugin-generated snippet",
                             "source": "plugin:test_plugin_retriever",

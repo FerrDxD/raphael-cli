@@ -239,7 +239,11 @@ class PluginHost:
     # Spawn & handshake
     # ------------------------------------------------------------------
 
-    def spawn(self, manifest: PluginManifest) -> PluginProcess:
+    def spawn(
+        self,
+        manifest: PluginManifest,
+        plugin_dir: Path | None = None,
+    ) -> PluginProcess:
         """Spawn a sandboxed plugin subprocess and complete handshake."""
         # Use the first entry point to start the plugin process.
         # A plugin process handles all its declared capabilities internally.
@@ -282,6 +286,11 @@ class PluginHost:
         env["RAPHAEL_VAULT_PATH"] = self.vault_path
         env["RAPHAEL_DB_PATH"] = self.db_path
         env["RAPHAEL_PROTOCOL_VERSION"] = manifest.protocol_version
+
+        # Add plugin directory to PYTHONPATH so `python -m package.module` works
+        if plugin_dir is not None:
+            existing = env.get("PYTHONPATH", "")
+            env["PYTHONPATH"] = str(plugin_dir) + (os.pathsep + existing if existing else "")
 
         # Sandbox: applied by SandboxManager after spawn (see sandbox.py)
         try:
@@ -368,7 +377,9 @@ class PluginHost:
     # Lifecycle
     # ------------------------------------------------------------------
 
-    def enable(self, manifest: PluginManifest) -> PluginProcess:
+    def enable(
+        self, manifest: PluginManifest, plugin_dir: Path | None = None
+    ) -> PluginProcess:
         """Enable a plugin: spawn if not running, return existing if so."""
         with self._lock:
             if manifest.name in self._plugins:
@@ -380,7 +391,7 @@ class PluginHost:
                     raise PluginError(
                         f"plugin {manifest.name} exceeded max restarts"
                     )
-            process = self.spawn(manifest)
+            process = self.spawn(manifest, plugin_dir=plugin_dir)
             self._plugins[manifest.name] = process
             return process
 

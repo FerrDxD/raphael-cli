@@ -1,0 +1,8 @@
+{
+  "plugin_name": "my-plugin",
+  "description": "My RAPHAEL plugin",
+  "author": "Your Name",
+  "capability_appraiser": "n",
+  "capability_retriever": "y",
+  "capability_synthesizer": "n"
+}

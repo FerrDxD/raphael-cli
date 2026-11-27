@@ -1,0 +1,38 @@
+[plugin]
+name = "obsidian"
+version = "0.1.0"
+description = "Obsidian vault import/sync plugin for RAPHAEL"
+author = "RAPHAEL Team"
+license = "MIT"
+repository = "https://github.com/FerrDxD/raphael-cli/tree/main/plugins/obsidian"
+raphael_version = ">=0.4.0,<1.0.0"
+protocol_version = "1.0.0"
+min_sandbox_version = "1"
+
+[capabilities]
+retriever = "obsidian_retriever"
+sync = "obsidian_sync"
+
+[permissions]
+filesystem_read = ["~/Documents/Obsidian/", "~/Obsidian/"]
+filesystem_write = ["~/.raphael/vault/references/obsidian/"]
+network = []
+
+[resources]
+cpu_percent = 20
+memory_mb = 128
+pids = 5
+timeout_seconds = 30
+
+[entry_points]
+retriever = ["python", "-m", "obsidian.retriever"]
+sync = ["python", "-m", "obsidian.sync"]
+
+[i18n]
+description_id = "Impor dan sinkronisasi vault Obsidian"
+description_en = "Obsidian vault import and sync"
+
+[plugin.ui]
+tui_panel_title = "Obsidian Vault"
+tui_panel_icon = "📓"
+tui_panel_default_layout = "left"

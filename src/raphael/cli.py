@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import sys
 import os
+import json
 from pathlib import Path
 from typing import Optional
 
+import jsonschema
 import typer
 from rich.markdown import Markdown
 from rich.prompt import Prompt
@@ -866,41 +868,123 @@ def tui() -> None:
 
 @app.command("plugin")
 def plugin(
-    action: str = typer.Argument("list", help="install | list | info"),
-    name: str = typer.Argument("", help="Plugin name (for install/info)."),
+    action: str = typer.Argument("list", help="install | list | info | publish | search"),
+    name: str = typer.Argument("", help="Plugin name (for install/info/publish)."),
+    registry: bool = typer.Option(
+        False, "--registry", "-r", help="Operate on the public plugin registry."
+    ),
+    allow_unsigned: bool = typer.Option(
+        False,
+        "--allow-unsigned",
+        help="Allow installing unsigned plugins from the registry.",
+    ),
 ) -> None:
-    """Plugin management: install, list, info."""
+    """Plugin management: install, list, info, publish, search."""
 
     from pathlib import Path
     import shutil
+    import tomllib
 
     settings = load_settings()
     settings.ensure_dirs()
     plugin_dir = settings.home / "plugins"
     plugin_dir.mkdir(parents=True, exist_ok=True)
 
+    host = PluginHost(
+        vault_path=settings.vault_dir,
+        db_path=settings.db_path,
+    )
+
+    # ------------------------------------------------------------------
+    # list
+    # ------------------------------------------------------------------
     if action == "list":
-        host = PluginHost(
-            vault_path=settings.vault_dir,
-            db_path=settings.db_path,
-        )
         manifests = host.discover_plugins()
         if not manifests:
             notice("Belum ada plugin terpasang.")
-            return
-        table = Table(box=None, show_edge=False, pad_edge=False)
-        table.add_column("Name", style="cyan", no_wrap=True)
-        table.add_column("Version", style="muted", no_wrap=True)
-        table.add_column("Capabilities", style="white")
-        for m in manifests:
-            table.add_row(m.name, m.version, ", ".join(m.capabilities.values()))
-        get_console().print(table)
+        else:
+            table = Table(box=None, show_edge=False, pad_edge=False)
+            table.add_column("Name", style="cyan", no_wrap=True)
+            table.add_column("Version", style="muted", no_wrap=True)
+            table.add_column("Capabilities", style="white")
+            for m in manifests:
+                table.add_row(m.name, m.version, ", ".join(m.capabilities.values()))
+            get_console().print(table)
+
+        if registry:
+            client = RegistryClient(plugin_dir=plugin_dir)
+            try:
+                index = client.fetch_index()
+                if index:
+                    get_console().print()
+                    get_console().print("[muted]Tersedia di registry:[/]")
+                    reg_table = Table(box=None, show_edge=False, pad_edge=False)
+                    reg_table.add_column("Name", style="cyan", no_wrap=True)
+                    reg_table.add_column("Version", style="muted", no_wrap=True)
+                    reg_table.add_column("Verified", style="white", no_wrap=True)
+                    reg_table.add_column("Capabilities", style="white")
+                    for p in index:
+                        reg_table.add_row(
+                            p.name,
+                            p.version,
+                            "✓" if p.verified else "✗",
+                            ", ".join(p.capabilities),
+                        )
+                    get_console().print(reg_table)
+            finally:
+                client.close()
         return
 
+    # ------------------------------------------------------------------
+    # search (registry only)
+    # ------------------------------------------------------------------
+    if action == "search":
+        if not registry:
+            _fail("gunakan --registry untuk mencari di registry publik.")
+            return
+        client = RegistryClient(plugin_dir=plugin_dir)
+        try:
+            index = client.fetch_index()
+            if not index:
+                notice("Registry kosong.")
+                return
+            table = Table(box=None, show_edge=False, pad_edge=False)
+            table.add_column("Name", style="cyan", no_wrap=True)
+            table.add_column("Version", style="muted", no_wrap=True)
+            table.add_column("Description", style="white")
+            table.add_column("Verified", style="white", no_wrap=True)
+            for p in index:
+                table.add_row(p.name, p.version, p.description, "✓" if p.verified else "✗")
+            get_console().print(table)
+        finally:
+            client.close()
+        return
+
+    # ------------------------------------------------------------------
+    # install
+    # ------------------------------------------------------------------
     if action == "install":
         if not name:
             _fail("berikan nama plugin: rph plugin install <nama>")
             return
+
+        if registry:
+            # Install from public registry
+            client = RegistryClient(plugin_dir=plugin_dir)
+            try:
+                info = client.install_from_registry(
+                    name, require_verified=not allow_unsigned, auto_enable=True
+                )
+                report(
+                    f"Plugin {info.name} v{info.version} terinstal dari registry "
+                    f"{'(terverifikasi)' if info.verified else '(TIDAK terverifikasi)'}"
+                )
+                notice("Plugin siap digunakan. Jalankan 'rph daemon restart' jika perlu.")
+            finally:
+                client.close()
+            return
+
+        # Install from local path
         src = Path(name)
         if not src.exists():
             _fail(f"plugin tidak ditemukan: {name}")
@@ -915,13 +999,6 @@ def plugin(
             return
         shutil.copytree(src, dst)
         # Enable the plugin (spawn + handshake) so it's immediately available
-        host = PluginHost(
-            vault_path=settings.vault_dir,
-            db_path=settings.db_path,
-        )
-        import tomllib
-
-        manifest_file = dst / "raphael-plugin.toml"
         data = tomllib.loads(manifest_file.read_text(encoding="utf-8"))
         manifest = PluginManifest(**data)
         proc = host.enable(manifest, plugin_dir=dst)
@@ -929,6 +1006,9 @@ def plugin(
         notice("Jalankan 'rph daemon restart' untuk memuat plugin baru.")
         return
 
+    # ------------------------------------------------------------------
+    # info
+    # ------------------------------------------------------------------
     if action == "info":
         if not name:
             _fail("berikan nama plugin: rph plugin info <nama>")
@@ -938,14 +1018,66 @@ def plugin(
         if not manifest_file.exists():
             _fail(f"plugin {name} tidak terpasang.")
             return
-        import tomllib
-
         data = tomllib.loads(manifest_file.read_text(encoding="utf-8"))
         p = data.get("plugin", {})
         caps = data.get("capabilities", {})
+        perms = data.get("permissions", {})
+        res = data.get("resources", {})
         get_console().print(f"[cyan]{p.get('name', name)}[/] v{p.get('version', '?')}")
         get_console().print(f"  Deskripsi: {p.get('description', '-')}")
         get_console().print(f"  Capabilities: {', '.join(caps.values()) or '-'}")
+        get_console().print(f"  Filesystem read: {', '.join(perms.get('filesystem_read', [])) or '-'}")
+        get_console().print(f"  Filesystem write: {', '.join(perms.get('filesystem_write', [])) or '-'}")
+        get_console().print(f"  Network: {', '.join(perms.get('network', [])) or '-'}")
+        get_console().print(f"  CPU: {res.get('cpu_percent', '-')}% · RAM: {res.get('memory_mb', '-')}MB")
+        return
+
+    # ------------------------------------------------------------------
+    # publish
+    # ------------------------------------------------------------------
+    if action == "publish":
+        if not name:
+            _fail("berikan nama plugin: rph plugin publish <nama>")
+            return
+        src = Path(name)
+        if not src.exists():
+            _fail(f"plugin tidak ditemukan: {name}")
+            return
+        manifest_file = src / "raphael-plugin.toml"
+        if not manifest_file.exists():
+            _fail(f"{name} tidak memiliki raphael-plugin.toml")
+            return
+
+        # Validate manifest against JSON Schema
+        import jsonschema
+
+        schema_path = Path(__file__).resolve().parent.parent.parent / "pdk" / "raphael-plugin-schema.json"
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
+        data = tomllib.loads(manifest_file.read_text(encoding="utf-8"))
+        try:
+            jsonschema.validate(instance=data, schema=schema)
+        except jsonschema.ValidationError as exc:
+            _fail(f"manifest tidak valid: {exc.message}")
+            return
+
+        # Sign manifest (cosign/sigstore keyless placeholder)
+        manifest_path = str(manifest_file)
+        sig_path = str(manifest_file) + ".sig"
+        # In production: cosign sign --key <key> <manifest>
+        # For M2: create placeholder signature file
+        sig_path_obj = Path(sig_path)
+        sig_path_obj.write_text(
+            '{"alg":"RS256","status":"placeholder-m2","manifest":manifest_path}\n',
+            encoding="utf-8",
+        )
+
+        report(f"Plugin {name} siap dipublikasikan.")
+        get_console().print(f"  Manifest: {manifest_file}")
+        get_console().print(f"  Signature: {sig_path}")
+        notice(
+            "Langkah selanjutnya (manual): unggah ke GitHub Releases / registry, "
+            "lalu tambahkan entri ke index.json di plugins.raphael-cli.dev"
+        )
         return
 
     _fail(f"perintah plugin tidak dikenal: {action}")

@@ -1,0 +1,40 @@
+{
+  "plugins": [
+    {
+      "name": "zotero",
+      "version": "1.0.0",
+      "description": "Zotero reference manager integration for academic research",
+      "author": "RAPHAEL Team",
+      "manifest_url": "https://plugins.raphael-cli.dev/plugins/zotero/raphael-plugin.toml",
+      "signature_url": "https://plugins.raphael-cli.dev/plugins/zotero/raphael-plugin.toml.sig",
+      "checksum_sha256": "a1b2c3d4e5f6...",
+      "capabilities": ["retriever.zotero_retriever"],
+      "raphael_version": ">=0.4.0,<1.0.0",
+      "verified": true
+    },
+    {
+      "name": "obsidian",
+      "version": "0.1.0",
+      "description": "Obsidian vault import/sync plugin for RAPHAEL",
+      "author": "RAPHAEL Team",
+      "manifest_url": "https://plugins.raphael-cli.dev/plugins/obsidian/raphael-plugin.toml",
+      "signature_url": "https://plugins.raphael-cli.dev/plugins/obsidian/raphael-plugin.toml.sig",
+      "checksum_sha256": "f6e5d4c3b2a1...",
+      "capabilities": ["retriever.obsidian_retriever", "sync.obsidian_sync"],
+      "raphael_version": ">=0.4.0,<1.0.0",
+      "verified": true
+    },
+    {
+      "name": "community-academic-cite",
+      "version": "0.5.0",
+      "description": "APA/IEEE/Chicago citation format synthesizer",
+      "author": "Community Contributor",
+      "manifest_url": "https://plugins.raphael-cli.dev/plugins/community-academic-cite/raphael-plugin.toml",
+      "signature_url": "",
+      "checksum_sha256": "",
+      "capabilities": ["synthesizer.academic_cite_apa"],
+      "raphael_version": ">=0.4.0,<1.0.0",
+      "verified": false
+    }
+  ]
+}

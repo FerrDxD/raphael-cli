@@ -1,0 +1,51 @@
+[plugin]
+name = "{{cookiecutter.plugin_name}}"
+version = "0.1.0"
+description = "{{cookiecutter.description}}"
+author = "{{cookiecutter.author}}"
+license = "MIT"
+raphael_version = ">=0.4.0,<1.0.0"
+protocol_version = "1.0.0"
+min_sandbox_version = "1"
+
+[capabilities]
+{% if cookiecutter.capability_appraiser == "y" %}
+appraiser = "{{cookiecutter.plugin_name}}_appraiser"
+{% endif %}
+{% if cookiecutter.capability_retriever == "y" %}
+retriever = "{{cookiecutter.plugin_name}}_retriever"
+{% endif %}
+{% if cookiecutter.capability_synthesizer == "y" %}
+synthesizer = "{{cookiecutter.plugin_name}}_synthesizer"
+{% endif %}
+
+[permissions]
+filesystem_read = []
+filesystem_write = ["~/.raphael/vault/{{cookiecutter.plugin_name}}/"]
+network = []
+
+[resources]
+cpu_percent = 25
+memory_mb = 256
+pids = 10
+timeout_seconds = 30
+
+[entry_points]
+{% if cookiecutter.capability_appraiser == "y" %}
+appraiser = ["python", "-m", "{{cookiecutter.plugin_name}}.appraiser"]
+{% endif %}
+{% if cookiecutter.capability_retriever == "y" %}
+retriever = ["python", "-m", "{{cookiecutter.plugin_name}}.retriever"]
+{% endif %}
+{% if cookiecutter.capability_synthesizer == "y" %}
+synthesizer = ["python", "-m", "{{cookiecutter.plugin_name}}.synthesizer"]
+{% endif %}
+
+[i18n]
+description_id = "Deskripsi dalam Bahasa Indonesia"
+description_en = "Description in English"
+
+[plugin.ui]
+tui_panel_title = "{{cookiecutter.plugin_name}}"
+tui_panel_icon = "🔌"
+tui_panel_default_layout = "right"

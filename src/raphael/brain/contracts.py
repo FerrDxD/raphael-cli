@@ -14,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from typing import Annotated
 from pydantic import StringConstraints
 
@@ -51,6 +51,25 @@ class PluginManifest(BaseModel):
     entry_points: dict[str, str | list[str]] = Field(default_factory=dict)
     i18n: dict[str, str] = Field(default_factory=dict)
     plugin_ui: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _unwrap_plugin_section(cls, data: Any) -> Any:
+        """Unwrap [plugin] TOML section into flat fields.
+
+        raphael-plugin.toml uses:
+            [plugin]
+            name = "zotero"
+            version = "1.0.0"
+            ...
+        which tomllib parses as {"plugin": {"name": "zotero", ...}}.
+        This validator flattens it so Pydantic sees top-level fields.
+        """
+        if isinstance(data, dict) and "plugin" in data:
+            plugin_data = data.pop("plugin")
+            if isinstance(plugin_data, dict):
+                data.update(plugin_data)
+        return data
 
 
 class CapabilityDeclaration(BaseModel):

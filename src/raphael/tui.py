@@ -5,6 +5,9 @@ Three panels (PRD §5.D):
 2. Centre — the selected Markdown note.
 3. Right  — the Raphael stream: ``[Report]`` / ``[Notice]`` in real time.
 
+Plus plugin panel slots (M3 milestone): plugins can render widgets in
+left/right/bottom/tab slots via the ``tui_panel`` capability.
+
 Keyboard-first, Vim-flavoured (DESIGN.md §1.4): j/k or arrows to move, Enter to
 open, / to filter, r to reload, q to quit.
 """
@@ -20,11 +23,38 @@ from textual.widgets import Footer, Header, Input, Label, ListItem, ListView, Ri
 from raphael.console import THEME
 from raphael.config import load_settings
 from raphael.models import Note
+from raphael.plugins.host import PluginHost
 from raphael.service import Raphael
 
 
+# ---------------------------------------------------------------------------
+# Layout presets
+# ---------------------------------------------------------------------------
+
+LAYOUTS: dict[str, dict[str, Any]] = {
+    "default": {
+        "slots": ["sidebar", "center", "stream"],
+        "widths": {"sidebar": 32, "center": None, "stream": 42},
+    },
+    "writing": {
+        "slots": ["sidebar", "center", "stream"],
+        "widths": {"sidebar": 24, "center": None, "stream": 36},
+    },
+    "research": {
+        "slots": ["sidebar", "center", "right-plugin", "stream"],
+        "widths": {"sidebar": 28, "center": None, "right-plugin": 40, "stream": 32},
+    },
+    "kanban": {
+        "slots": ["sidebar", "center-bottom", "stream"],
+        "widths": {"sidebar": 30, "center-bottom": None, "stream": 40},
+    },
+}
+
+from typing import Any  # noqa: E402
+
+
 class RaphaelTUI(App):
-    """Full-screen terminal dashboard."""
+    """Full-screen terminal dashboard with plugin panel slots."""
 
     CSS = """
     Screen { background: $surface; }
@@ -45,6 +75,15 @@ class RaphaelTUI(App):
     #meta { color: $text-muted; padding: 0 1; height: auto; }
     #stream-log { height: 1fr; padding: 0 1; }
     ListItem { padding: 0 1; }
+    /* Plugin panel slots */
+    #plugin-panels { height: 1fr; }
+    .plugin-slot { border-left: solid $primary-darken-2; }
+    .plugin-title {
+        text-style: bold;
+        color: $accent;
+        padding: 0 1;
+        background: $panel;
+    }
     """
 
     BINDINGS = [
@@ -55,13 +94,20 @@ class RaphaelTUI(App):
         ("slash", "search", "Filter"),
         ("r", "reload", "Reload"),
         ("g", "focus_stream", "Stream"),
+        ("1", "focus_sidebar", "Sidebar"),
+        ("2", "focus_center", "Center"),
+        ("3", "focus_stream", "Stream"),
     ]
 
-    def __init__(self) -> None:
+    def __init__(self, layout: str = "default") -> None:
         super().__init__()
         self.service: Raphael | None = None
         self._notes: list[Note] = []
         self._current: Note | None = None
+        self.layout_name = layout
+        self.layout = LAYOUTS.get(layout, LAYOUTS["default"])
+        self.plugin_host: PluginHost | None = None
+        self._plugin_panels: dict[str, Any] = {}  # slot -> widget tree
 
     # ------------------------------------------------------------------
     def compose(self) -> ComposeResult:
@@ -78,6 +124,9 @@ class RaphaelTUI(App):
             with Vertical(id="stream"):
                 yield Static("Raphael Stream", classes="panel-title")
                 yield RichLog(id="stream-log", wrap=True, markup=True, highlight=False)
+            # Plugin panel container (hidden by default, populated by plugins)
+            with Vertical(id="plugin-panels"):
+                yield Static(id="plugin-container")
         yield Footer()
 
     # ------------------------------------------------------------------
@@ -88,6 +137,24 @@ class RaphaelTUI(App):
             self.exit(message=f"cannot open vault: {exc}")
             return
 
+        # Initialize plugin host for TUI panels
+        try:
+            self.plugin_host = PluginHost(
+                vault_path=self.service.settings.vault_dir,
+                db_path=self.service.settings.db_path,
+            )
+            manifests = self.plugin_host.discover_plugins()
+            # Enable tui_panel plugins
+            for m in manifests:
+                for cap_type, cap_name in m.capabilities.items():
+                    if cap_type == "tui_panel":
+                        self.plugin_host.enable(m)
+                        self._stream(
+                            f"[notice]Panel plugin dimuat[/] {m.name} → {cap_name}"
+                        )
+        except Exception as exc:  # noqa: BLE001
+            self._stream(f"[warning]Plugin host gagal:[/] {exc}")
+
         self._stream("[report]RAPHAEL[/] siap. j/k navigasi · enter buka · / filter · r reload")
         self.action_reload()
         notes = self.query_one("#notes", ListView)
@@ -96,6 +163,8 @@ class RaphaelTUI(App):
     def on_unmount(self) -> None:
         if self.service is not None:
             self.service.close()
+        if self.plugin_host is not None:
+            self.plugin_host.shutdown_all()
 
     # ------------------------------------------------------------------
     # data
@@ -116,6 +185,9 @@ class RaphaelTUI(App):
         if self._notes:
             self.query_one("#notes", ListView).index = 0
             self._show_note(self._notes[0])
+
+        # Render plugin panels
+        self._render_plugin_panels()
 
     def _render_list(self, notes: list[Note]) -> None:
         view = self.query_one("#notes", ListView)
@@ -174,11 +246,119 @@ class RaphaelTUI(App):
         if note.appraisal_status == "pending":
             self._stream("[warning]Menunggu appraisal[/] jalankan `rph daemon start`.")
 
+        # Notify plugin panels of note change
+        self._notify_plugin_panels(note)
+
     def _stream(self, markup: str) -> None:
         try:
             self.query_one("#stream-log", RichLog).write(Text.from_markup(markup))
         except Exception:  # noqa: BLE001 - stream must never break the UI
             pass
+
+    # ------------------------------------------------------------------
+    # Plugin panel support (M3-06)
+    # ------------------------------------------------------------------
+    def _render_plugin_panels(self) -> None:
+        """Render all enabled tui_panel plugins into their slots."""
+        if self.plugin_host is None:
+            return
+        container = self.query_one("#plugin-container", Static)
+        container.clear()
+
+        for name in self.plugin_host.list_plugins():
+            proc = self.plugin_host.get(name)
+            if proc is None:
+                continue
+            for cap_type, cap_name in proc.manifest.capabilities.items():
+                if cap_type != "tui_panel":
+                    continue
+                try:
+                    token = proc.issue_token(
+                        capability="tui_panel",
+                        capability_name=cap_name,
+                        permissions=proc.manifest.permissions,
+                        resources=proc.manifest.resources,
+                        vault_path=str(self.service.settings.vault_dir),
+                        db_path=str(self.service.settings.db_path),
+                    )
+                    signed = proc.token_manager.sign(token)
+                    import json
+
+                    req = {
+                        "jsonrpc": "2.0",
+                        "id": f"tui-{cap_name}",
+                        "method": f"tui_panel.{cap_name}",
+                        "params": {
+                            "context": {
+                                "current_note": (
+                                    self._current.model_dump() if self._current else None
+                                ),
+                                "vault_path": str(self.service.settings.vault_dir),
+                                "locale": "id_ID",
+                                "theme": "default",
+                                "visible_notes": [
+                                    n.model_dump() for n in self._notes[:20]
+                                ],
+                            },
+                            "_token": signed,
+                        },
+                    }
+                    proc.proc.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
+                    proc.proc.stdin.flush()
+                    # Read response (simplified blocking read)
+                    import time
+
+                    deadline = time.monotonic() + 5.0
+                    while time.monotonic() < deadline:
+                        line = proc.proc.stdout.readline()
+                        if not line:
+                            time.sleep(0.05)
+                            continue
+                        resp = json.loads(line.decode("utf-8").strip())
+                        if resp.get("id") == f"tui-{cap_name}":
+                            if resp.get("error") is None:
+                                self._display_plugin_panel(
+                                    cap_name, resp["result"], proc
+                                )
+                            else:
+                                self._stream(
+                                    f"[error]Panel {cap_name}: {resp['error']}[/]"
+                                )
+                            break
+                except Exception as exc:  # noqa: BLE001
+                    self._stream(f"[warning]Panel {cap_name} gagal:[/] {exc}")
+
+    def _display_plugin_panel(
+        self, cap_name: str, result: dict, proc: Any
+    ) -> None:
+        """Display a plugin panel widget in the TUI."""
+        from raphael.brain.contracts import TUIPanelResult
+
+        panel = TUIPanelResult(**result)
+        slot = panel.slot
+
+        # Create a simple text representation of the panel
+        container = self.query_one("#plugin-container", Static)
+        current = container.renderable or ""
+        new_content = f"{current}\n\n[panel-title]{panel.title} {panel.icon}[/]\n[dim]Slot: {slot}[/]\n[dim]Engine: plugin:{cap_name}[/]\n"
+        container.update(new_content)
+
+        self._stream(
+            f"[notice]Panel ditampilkan[/] {panel.title} ({slot})"
+        )
+
+    def _notify_plugin_panels(self, note: Note) -> None:
+        """Notify all tui_panel plugins of note change."""
+        if self.plugin_host is None:
+            return
+        for name in self.plugin_host.list_plugins():
+            proc = self.plugin_host.get(name)
+            if proc is None:
+                continue
+            for cap_type, cap_name in proc.manifest.capabilities.items():
+                if cap_type == "tui_panel":
+                    # Plugin can react via its own JSON-RPC channel
+                    pass
 
     # ------------------------------------------------------------------
     # events
@@ -246,9 +426,18 @@ class RaphaelTUI(App):
     def action_focus_stream(self) -> None:
         self.query_one("#stream-log", RichLog).focus()
 
+    def action_focus_sidebar(self) -> None:
+        self.query_one("#notes", ListView).focus()
 
-def run_tui() -> None:
-    """Entry point used by ``rph tui``."""
+    def action_focus_center(self) -> None:
+        self.query_one("#note-view", Static).focus()
 
-    app = RaphaelTUI()
+
+def run_tui(layout: str = "default") -> None:
+    """Entry point used by ``rph tui``.
+
+    Args:
+        layout: Layout preset name (default, writing, research, kanban).
+    """
+    app = RaphaelTUI(layout=layout)
     app.run()

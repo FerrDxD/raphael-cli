@@ -858,12 +858,14 @@ def daemon(
 
 
 @app.command("tui")
-def tui() -> None:
+def tui(
+    layout: str = typer.Option("default", "--layout", "-l", help="Layout preset: default | writing | research | kanban"),
+) -> None:
     """Open the interactive dashboard (Thought Acceleration)."""
 
     from raphael.tui import run_tui
 
-    run_tui()
+    run_tui(layout=layout)
 
 
 @app.command("plugin")
@@ -1081,6 +1083,58 @@ def plugin(
         return
 
     _fail(f"perintah plugin tidak dikenal: {action}")
+
+
+@app.command("sync")
+def sync(
+    action: str = typer.Argument("status", help="push | pull | status | resolve"),
+    backend: str = typer.Option("git", "--backend", "-b", help="Backend: git (core) or plugin name"),
+    strategy: str = typer.Option("manual", "--strategy", "-s", help="Conflict strategy: manual | ours | theirs"),
+) -> None:
+    """Multi-backend vault sync (M3 milestone).
+
+    Default backend is git (core). Plugin backends registered via the
+    Plugin Host can also be used.
+    """
+
+    from raphael.sync.engine import SyncEngine, GitSyncBackend
+
+    settings = load_settings()
+    settings.ensure_dirs()
+
+    engine = SyncEngine(_svc())
+    engine.register_backend("git", GitSyncBackend(_svc()))
+    engine.set_active(backend)
+
+    if action == "push":
+        result = engine.push(backend)
+    elif action == "pull":
+        result = engine.pull(backend)
+    elif action == "status":
+        status = engine.status(backend)
+        if isinstance(status, dict):
+            for name, st in status.items():
+                get_console().print(
+                    f"[cyan]{name}[/] · tersedia={st.available} · "
+                    f"perubahan={st.pending_changes} · "
+                    f"{st.error or 'siap'}"
+                )
+        else:
+            get_console().print(
+                f"[cyan]{status.backend}[/] · tersedia={status.available} · "
+                f"perubahan={status.pending_changes} · {status.error or 'siap'}"
+            )
+        return
+    elif action == "resolve":
+        result = engine.resolve(strategy, backend)
+    else:
+        _fail(f"aksi sinkron tidak dikenal: {action}")
+
+    if result.ok:
+        report(result.message)
+    else:
+        error(result.message)
+        raise typer.Exit(code=1)
 
 
 # ----------------------------------------------------------------------

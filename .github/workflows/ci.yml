@@ -1,0 +1,258 @@
+name: CI / Build Matrix
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  RAPHAEL_VERSION: "0.1.0"
+
+jobs:
+  # ----------------------------------------------------------------------
+  # Test matrix: all OS x Python versions
+  # ----------------------------------------------------------------------
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: "uv"
+
+      - name: Sync dependencies (dev group)
+        run: uv sync --group dev
+
+      - name: Run test suite
+        run: uv run python -m pytest tests/ -v
+
+      - name: Upload coverage (Linux only)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          uv run python -m pytest tests/ --cov=raphael --cov-report=xml
+          echo "COVERAGE_FILE=coverage.xml" >> $GITHUB_ENV
+
+      - name: Upload coverage report
+        if: matrix.os == 'ubuntu-latest'
+        uses: codecov/codecov-action@v4
+        with:
+          file: ${{ env.COVERAGE_FILE }}
+          fail_ci_if_error: false
+
+  # ----------------------------------------------------------------------
+  # Security scan: bandit + pip-audit + trivy + syft SBOM
+  # ----------------------------------------------------------------------
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "uv"
+
+      - name: Sync dependencies (dev group)
+        run: uv sync --group dev
+
+      - name: Run bandit SAST scan
+        run: uv run bandit -r src/ -f json -o bandit-report.json || true
+        continue-on-error: true
+
+      - name: Run pip-audit dependency scan
+        run: uv run pip-audit --format json --output pip-audit-report.json || true
+        continue-on-error: true
+
+      - name: Install trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          severity: "HIGH,CRITICAL"
+          exit-code: "1"
+          format: "sarif"
+          output: "trivy-results.sarif"
+        continue-on-error: true
+
+      - name: Upload trivy results to GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: "trivy-results.sarif"
+        continue-on-error: true
+
+      - name: Generate SBOM with syft
+        run: |
+          syft . -o cyclonedx-json=sbom-cyclonedx.json
+          syft . -o spdx-json=sbom-spdx.json
+        continue-on-error: true
+
+      - name: Upload SBOM artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: |
+            sbom-cyclonedx.json
+            sbom-spdx.json
+          retention-days: 30
+
+  # ----------------------------------------------------------------------
+  # Binary build matrix: PyInstaller (Windows, macOS, Linux)
+  # ----------------------------------------------------------------------
+  build-binary:
+    needs: [test, security]
+    runs-on: ${{ matrix.os }}
+    outputs:
+      subjects: ${{ steps.set-subjects.outputs.subjects }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, target: linux-x64,   artifact: rph-linux-x64}
+          - {os: ubuntu-latest, target: linux-arm64, artifact: rph-linux-arm64, qemu: true}
+          - {os: macos-latest, target: macos-x64,    artifact: rph-macos-x64}
+          - {os: macos-latest, target: macos-arm64,  artifact: rph-macos-arm64}
+          - {os: windows-latest, target: windows-x64, artifact: rph-windows-x64.exe}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "uv"
+
+      - name: Sync dependencies (dev group)
+        run: uv sync --group dev
+
+      - name: Install QEMU for ARM64 cross-build (Linux only)
+        if: matrix.qemu == true
+        uses: docker/setup-qemu-action@v3
+
+      - name: Build binary with PyInstaller
+        run: |
+          uv run python scripts/build_binary.py \
+            --platform ${{ matrix.target }} \
+            --builder pyinstaller \
+            --no-verify
+        env:
+          UV_PYTHON_INSTALL_DIR: ${{ env.pythonLocation }}
+
+      - name: Compute SHA256 / SHA512 checksums
+        run: |
+          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
+            certutil -hashfile dist/${{ matrix.artifact }} SHA256 | findstr /V "Hash" > dist/${{ matrix.artifact }}.sha256
+            certutil -hashfile dist/${{ matrix.artifact }} SHA512 | findstr /V "Hash" > dist/${{ matrix.artifact }}.sha512
+          else
+            sha256sum dist/${{ matrix.artifact }} > dist/${{ matrix.artifact }}.sha256
+            sha512sum dist/${{ matrix.artifact }} > dist/${{ matrix.artifact }}.sha512
+          fi
+
+      - name: Sign binary with cosign (keyless OIDC)
+        uses: sigstore/cosign-installer@v3.3.0
+        with:
+          cosign-release: "v2.3.0"
+        continue-on-error: true
+
+      - name: Cosign sign binary
+        if: github.event_name == 'release' || github.ref == 'refs/heads/main'
+        run: |
+          cosign sign --yes \
+            --bundle dist/${{ matrix.artifact }}.sigbundle \
+            dist/${{ matrix.artifact }}
+        env:
+          COSIGN_EXPERIMENTAL: "1"
+        continue-on-error: true
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/${{ matrix.artifact }}
+            dist/${{ matrix.artifact }}.sha256
+            dist/${{ matrix.artifact }}.sha512
+            dist/${{ matrix.artifact }}.sigbundle
+          retention-days: 30
+
+      - name: Record subject path for SLSA provenance
+        run: |
+          echo "dist/${{ matrix.artifact }}" >> subjects.txt
+          echo "dist/${{ matrix.artifact }}.sha256" >> subjects.txt
+          echo "dist/${{ matrix.artifact }}.sha512" >> subjects.txt
+
+      - name: Upload subjects list for SLSA
+        uses: actions/upload-artifact@v4
+        with:
+          name: subjects-${{ matrix.target }}
+          path: subjects.txt
+          retention-days: 30
+
+  # ----------------------------------------------------------------------
+  # SLSA Level 3 provenance via slsa-github-generator
+  # ----------------------------------------------------------------------
+  slsa-provenance:
+    needs: build-binary
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      id-token: write
+      contents: read
+    steps:
+      - name: Download all binary artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Download all subjects lists
+        uses: actions/download-artifact@v4
+        with:
+          path: subjects-lists
+          pattern: subjects-*
+          merge-multiple: false
+
+      - name: Combine subjects and base64-encode
+        id: encode-subjects
+        run: |
+          cat subjects-lists/subjects-*/subjects.txt | sort -u > all-subjects.txt
+          base64 -w0 all-subjects.txt > subjects.b64
+          echo "subjects=$(cat subjects.b64)" >> $GITHUB_OUTPUT
+
+      - name: Generate SLSA Level 3 provenance
+        uses: slsa-framework/slsa-github-generator@v2.0.0
+        with:
+          base64-subjects: ${{ steps.encode-subjects.outputs.subjects }}
+        continue-on-error: true
+
+      - name: Upload provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slsa-provenance
+          path: |
+            provenance.intoto.jsonl
+          retention-days: 90

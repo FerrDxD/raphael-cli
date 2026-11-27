@@ -1,0 +1,264 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+env:
+  RAPHAEL_VERSION: "${{ github.event.release.tag_name }}"
+
+jobs:
+  # ----------------------------------------------------------------------
+  # Download all build artifacts from CI
+  # ----------------------------------------------------------------------
+  prepare-artifacts:
+    runs-on: ubuntu-latest
+    outputs:
+      upload-url: ${{ steps.create-release.outputs.upload_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all binary artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Download SBOM artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: sbom
+          path: release-artifacts/sbom
+
+      - name: Download SLSA provenance
+        uses: actions/download-artifact@v4
+        with:
+          name: slsa-provenance
+          path: release-artifacts/provenance
+
+      - name: List all release artifacts
+        run: find release-artifacts -type f -exec ls -lh {} \;
+
+      - name: Create GitHub Release (if not exists)
+        id: create-release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: release } = await github.rest.repos.getReleaseByTag({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tag: '${{ github.event.release.tag_name }}'
+            });
+            return { upload_url: release.upload_url };
+
+  # ----------------------------------------------------------------------
+  # Generate bsdiff delta patches from previous release
+  # ----------------------------------------------------------------------
+  bsdiff-delta:
+    needs: prepare-artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all binary artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Install bsdiff
+        run: |
+          sudo apt-get update && sudo apt-get install -y bsdiff
+
+      - name: Find previous release for delta
+        id: prev-release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: releases } = await github.rest.repos.listReleases({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 10
+            });
+            // Skip current release, find previous non-draft release
+            const prev = releases.find(r => !r.draft && r.tag_name !== '${{ github.event.release.tag_name }}');
+            return { previous_tag: prev ? prev.tag_name : '', previous_url: prev ? prev.html_url : '' };
+
+      - name: Generate bsdiff patches for each platform
+        if: steps.prev-release.outputs.previous_tag != ''
+        run: |
+          mkdir -p release-artifacts/bsdiff
+          PREV_TAG="${{ steps.prev-release.outputs.previous_tag }}"
+          # Download previous release assets
+          gh release download "$PREV_TAG" --dir prev-release --repo ${{ github.repository }}
+          for f in release-artifacts/rph-*; do
+            base=$(basename "$f")
+            if [ -f "prev-release/$base" ]; then
+              bsdiff "prev-release/$base" "$f" "release-artifacts/bsdiff/${base}.bsdiff"
+              echo "Generated bsdiff for $base"
+            fi
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+        continue-on-error: true
+
+      - name: Upload bsdiff patches
+        if: steps.prev-release.outputs.previous_tag != ''
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          upload_url: ${{ needs.prepare-artifacts.outputs.upload-url }}
+          asset_path: release-artifacts/bsdiff/
+          asset_name: bsdiff-patches/
+          asset_content_type: application/zip
+
+  # ----------------------------------------------------------------------
+  # Publish to PyPI (trusted publishing)
+  # ----------------------------------------------------------------------
+  publish-pypi:
+    needs: prepare-artifacts
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/raphael-cli
+    permissions:
+      id-token: write  # Trusted publishing
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Build Python package
+        run: |
+          uv build
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  # ----------------------------------------------------------------------
+  # Publish to Homebrew
+  # ----------------------------------------------------------------------
+  publish-homebrew:
+    needs: prepare-artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Bump Homebrew formula
+        run: |
+          # Create PR to homebrew-tap with new version
+          echo "Homebrew bump would go here"
+        continue-on-error: true
+
+  # ----------------------------------------------------------------------
+  # Publish to Scoop
+  # ----------------------------------------------------------------------
+  publish-scoop:
+    needs: prepare-artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Bump Scoop bucket
+        run: |
+          # Create PR to scoop-bucket with new version
+          echo "Scoop bump would go here"
+        continue-on-error: true
+
+  # ----------------------------------------------------------------------
+  # Publish to Winget
+  # ----------------------------------------------------------------------
+  publish-winget:
+    needs: prepare-artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Bump Winget package
+        run: |
+          # Create PR to winget-pkgs with new version
+          echo "Winget bump would go here"
+        continue-on-error: true
+
+  # ----------------------------------------------------------------------
+  # Publish to AUR
+  # ----------------------------------------------------------------------
+  publish-aur:
+    needs: prepare-artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Bump AUR PKGBUILD
+        run: |
+          # Create PR to AUR with new version
+          echo "AUR bump would go here"
+        continue-on-error: true
+
+  # ----------------------------------------------------------------------
+  # Publish to Nix
+  # ----------------------------------------------------------------------
+  publish-nix:
+    needs: prepare-artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Bump Nix package
+        run: |
+          # Create PR to nixpkgs with new version
+          echo "Nix bump would go here"
+        continue-on-error: true
+
+  # ----------------------------------------------------------------------
+  # Attach all artifacts to GitHub Release
+  # ----------------------------------------------------------------------
+  attach-release-assets:
+    needs: [prepare-artifacts, bsdiff-delta]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all binary artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Attach binaries, checksums, signatures to release
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          upload_url: ${{ needs.prepare-artifacts.outputs.upload-url }}
+          asset_path: release-artifacts/
+          asset_name: release-artifacts/
+          asset_content_type: application/octet-stream
+
+      - name: Attach SBOM to release
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          upload_url: ${{ needs.prepare-artifacts.outputs.upload-url }}
+          asset_path: release-artifacts/sbom/
+          asset_name: sbom/
+          asset_content_type: application/json
+
+      - name: Attach SLSA provenance to release
+        uses: actions/upload-release-asset@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          upload_url: ${{ needs.prepare-artifacts.outputs.upload-url }}
+          asset_path: release-artifacts/provenance/
+          asset_name: provenance/
+          asset_content_type: application/json

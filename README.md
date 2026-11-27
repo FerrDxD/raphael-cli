@@ -43,6 +43,33 @@ ollama serve
 Without Ollama everything still works: capture, search, list, show, synth, split
 fall back to deterministic heuristics and are labelled as such.
 
+### Binary releases (M4)
+
+Prebuilt single binaries are attached to GitHub Releases. Each release ships:
+
+- `rph-<platform>` — standalone binary (PyInstaller)
+- `.sha256` / `.sha512` — checksums
+- `.sigbundle` — cosign signature (Sigstore, keyless OIDC)
+- `sbom-cyclonedx.json` — CycloneDX SBOM
+- `provenance.intoto.jsonl` — SLSA Level 3 provenance
+
+```bash
+# Verify before running
+curl -LO https://github.com/FerrDxD/raphael-cli/releases/latest/download/rph-windows-x64.exe
+curl -LO .../rph-windows-x64.exe.sha256
+certutil -hashfile rph-windows-x64.exe SHA256   # compare against .sha256
+```
+
+Or use `rph self-update` from an existing install:
+
+```bash
+rph self-update check   # queries GitHub Releases, compares versions
+rph self-update apply   # downloads, verifies signature + checksum, replaces atomically
+rph self-update rollback # restores previous binary from binary_updates table
+```
+
+---
+
 ## Command surface
 
 | Command | Purpose |
@@ -58,8 +85,11 @@ fall back to deterministic heuristics and are labelled as such.
 | `rph evolve "<rule>"` | Store a permanent preference (`--list`, `--forget`) |
 | `rph status` | Daily briefing: vault, queue, projects, daemon insights |
 | `rph reindex` | Rebuild the index from the vault (`--no-embed` skips vectors) |
-| `rph tui` | Interactive three-panel dashboard |
+| `rph tui` | Interactive three-panel dashboard (`--layout default\|writing\|research\|kanban`) |
 | `rph daemon start\|stop\|restart\|status\|logs` | Background service control |
+| `rph self-update check\|apply\|rollback` | Binary auto-update with signature + checksum verification |
+| `rph plugin install\|list\|info\|publish\|search` | Plugin distribution |
+| `rph sync push\|pull\|status\|resolve` | Git vault sync |
 | `rph doctor` / `rph config` | Diagnostics and resolved configuration |
 
 Piping works everywhere a note or question is expected:
@@ -141,15 +171,32 @@ uv run pytest              # full suite, offline-safe (LLM is stubbed)
 uv run rph status
 ```
 
+Build a single binary:
+
+```bash
+uv run python scripts/build_binary.py --platform windows-x64 --builder pyinstaller
+```
+
+Output: `dist/rph-windows-x64.exe`
+
 ```
 src/raphael/
 ├── cli.py          Typer command tree + Chant Annulment dispatch
 ├── service.py      use cases shared by CLI, daemon, and TUI
 ├── tui.py          Textual dashboard
+├── updater.py      BinaryUpdater: check/apply/rollback with signature verification
 ├── daemon/         server.py · worker.py · watcher.py · control.py
 ├── storage/        db.py · vault.py · parsers.py
 ├── brain/          llm.py · memory.py · agents.py
-└── sync/           cloud.py (optional git/cloud backup)
+├── sync/           engine.py · backend.py (git sync)
+└── plugins/        host.py · registry.py · sandbox.py
 ```
 
+CI runs on GitHub Actions: tests, security scan (bandit, pip-audit, trivy),
+SBOM (syft), binary build matrix, cosign signing, SLSA Level 3 provenance.
+
 Design documents: `PRD.md`, `ARCHITECT.md`, `DESIGN.md`, `AGENTS.md`.
+
+## License
+
+MIT

@@ -1,8 +1,7 @@
 # Contributing to Project RAPHAEL
 
-Thanks for your interest. RAPHAEL is a local-first, offline-capable second brain
-CLI; keep that ethos in mind: no cloud dependency, no silent hallucination, files
-win.
+RAPHAEL is a local-first, offline-capable second brain CLI. Keep that ethos:
+no cloud dependency, no silent hallucination, files win.
 
 ## Before you start
 
@@ -27,6 +26,14 @@ Optional accelerated KNN:
 uv sync --extra vec
 ```
 
+Build a single binary:
+
+```bash
+uv run python scripts/build_binary.py --platform windows-x64 --builder pyinstaller
+```
+
+Output: `dist/rph-windows-x64.exe`
+
 ## Project layout
 
 ```
@@ -34,10 +41,12 @@ src/raphael/
 ├── cli.py          Typer command tree + Chant Annulment dispatch
 ├── service.py      use cases shared by CLI, daemon, TUI
 ├── tui.py          Textual dashboard
+├── updater.py      BinaryUpdater: check/apply/rollback with signature verification
 ├── daemon/         server.py · worker.py · watcher.py · control.py
 ├── storage/        db.py · vault.py · parsers.py
 ├── brain/          llm.py · memory.py · agents.py
-└── sync/           cloud.py (optional)
+├── sync/           engine.py · backend.py (git sync)
+└── plugins/        host.py · registry.py · sandbox.py
 ```
 
 ## Coding conventions
@@ -73,6 +82,10 @@ test: ...
 - Describe what changed and why; link the issue.
 - Ensure CI/tests pass and `uv run rph doctor` works.
 - Update docs when behavior changes.
+
+CI runs on every push and PR: test matrix (3 OS × 2 Python), security scan
+(bandit, pip-audit, trivy), SBOM generation (syft). Binary builds run on push
+to `main`; release artifacts attach on tagged releases.
 
 ## Reporting bugs
 

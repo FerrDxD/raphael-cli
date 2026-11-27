@@ -137,14 +137,12 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v3
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
+      - name: Install Python 3.13
+        run: uv python install 3.13
 
       - name: Sync dependencies (dev group)
         run: |
-          uv sync --group dev --frozen --no-cache
+          uv sync --group dev --no-cache
 
       - name: Install QEMU for ARM64 cross-build (Linux only)
         if: matrix.qemu == true

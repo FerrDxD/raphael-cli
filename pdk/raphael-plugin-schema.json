@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raphael-cli.dev/schemas/raphael-plugin-manifest.json",
+  "title": "RAPHAEL Plugin Manifest Schema",
+  "description": "Schema for raphael-plugin.toml manifest. Defines plugin metadata, capabilities, permissions, resources, and entry points.",
+  "type": "object",
+  "required": ["plugin", "capabilities"],
+  "properties": {
+    "plugin": {
+      "type": "object",
+      "required": ["name", "version", "description", "author", "license", "raphael_version", "protocol_version"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Plugin unique identifier, kebab-case, e.g. 'zotero'",
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+          "maxLength": 64
+        },
+        "version": {
+          "type": "string",
+          "description": "SemVer 2.0 version, e.g. '1.0.0'",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$"
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "author": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string",
+          "description": "SPDX license identifier"
+        },
+        "repository": {
+          "type": "string",
+          "format": "uri"
+        },
+        "raphael_version": {
+          "type": "string",
+          "description": "SemVer range constraint for core compatibility, e.g. '>=0.4.0,<1.0.0'"
+        },
+        "protocol_version": {
+          "type": "string",
+          "description": "Plugin protocol version, e.g. '1.0.0'",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$"
+        },
+        "min_sandbox_version": {
+          "type": "string",
+          "description": "Minimum sandbox API version required",
+          "pattern": "^\\d+$"
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "description": "At least one capability required. Key = capability type, Value = unique capability name.",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "appraiser": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "e.g. 'zotero_appraiser'"
+        },
+        "retriever": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "e.g. 'zotero_retriever'"
+        },
+        "synthesizer": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "e.g. 'academic_cite_synthesizer'"
+        },
+        "separator": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "e.g. 'my_custom_separator'"
+        },
+        "worker": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "e.g. 'zotero_sync_worker'"
+        },
+        "tui_panel": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "e.g. 'citation_graph_panel'"
+        },
+        "sync": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "e.g. 'git_sync'"
+        },
+        "exporter": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$",
+          "description": "e.g. 'bibtex_exporter'"
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "description": "Principle of least privilege. Defaults applied if absent.",
+      "properties": {
+        "filesystem_read": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Allowlist of paths the plugin may read"
+        },
+        "filesystem_write": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Allowlist of paths the plugin may write"
+        },
+        "network": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Allowlist of hosts/domains the plugin may contact"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Explicit capability grants (auto-derived if absent)"
+        }
+      },
+      "additionalProperties": false
+    },
+    "resources": {
+      "type": "object",
+      "description": "Resource limits enforced by SandboxManager.",
+      "properties": {
+        "cpu_percent": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "memory_mb": {
+          "type": "integer",
+          "minimum": 32,
+          "maximum": 8192
+        },
+        "pids": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        }
+      },
+      "additionalProperties": false
+    },
+    "entry_points": {
+      "type": "object",
+      "description": "Mapping capability_name -> implementation path. For Python: 'module.path:ClassName'. For other languages: 'command:executable args'.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "i18n": {
+      "type": "object",
+      "description": "Optional plugin metadata translations.",
+      "additionalProperties": { "type": "string" }
+    },
+    "plugin_ui": {
+      "type": "object",
+      "description": "Optional TUI panel configuration.",
+      "properties": {
+        "tui_panel_title": { "type": "string" },
+        "tui_panel_icon": { "type": "string" },
+        "tui_panel_default_layout": {
+          "type": "string",
+          "enum": ["left", "center", "right", "bottom", "tab"]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

@@ -24,17 +24,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up uv
+      - name: Install uv
         uses: astral-sh/setup-uv@v3
 
       - name: Set up Python ${{ matrix.python }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-          cache: "uv"
 
       - name: Sync dependencies (dev group)
-        run: uv sync --group dev
+        run: |
+          uv sync --group dev --frozen --no-cache
 
       - name: Run test suite
         run: uv run python -m pytest tests/ -v
@@ -61,17 +61,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up uv
+      - name: Install uv
         uses: astral-sh/setup-uv@v3
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-          cache: "uv"
 
       - name: Sync dependencies (dev group)
-        run: uv sync --group dev
+        run: |
+          uv sync --group dev --frozen --no-cache
 
       - name: Run bandit SAST scan
         run: uv run bandit -r src/ -f json -o bandit-report.json || true
@@ -136,17 +136,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up uv
+      - name: Install uv
         uses: astral-sh/setup-uv@v3
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-          cache: "uv"
 
       - name: Sync dependencies (dev group)
-        run: uv sync --group dev
+        run: |
+          uv sync --group dev --frozen --no-cache
 
       - name: Install QEMU for ARM64 cross-build (Linux only)
         if: matrix.qemu == true
@@ -158,8 +158,6 @@ jobs:
             --platform ${{ matrix.target }} \
             --builder pyinstaller \
             --no-verify
-        env:
-          UV_PYTHON_INSTALL_DIR: ${{ env.pythonLocation }}
 
       - name: Compute SHA256 / SHA512 checksums
         run: |

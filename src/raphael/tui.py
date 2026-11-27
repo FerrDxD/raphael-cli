@@ -263,7 +263,7 @@ class RaphaelTUI(App):
         if self.plugin_host is None:
             return
         container = self.query_one("#plugin-container", Static)
-        container.clear()
+        container.update("")
 
         for name in self.plugin_host.list_plugins():
             proc = self.plugin_host.get(name)
@@ -339,7 +339,7 @@ class RaphaelTUI(App):
 
         # Create a simple text representation of the panel
         container = self.query_one("#plugin-container", Static)
-        current = container.renderable or ""
+        current = ""
         new_content = f"{current}\n\n[panel-title]{panel.title} {panel.icon}[/]\n[dim]Slot: {slot}[/]\n[dim]Engine: plugin:{cap_name}[/]\n"
         container.update(new_content)
 
@@ -366,7 +366,8 @@ class RaphaelTUI(App):
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
         if event.item is None:
             return
-        index = event.item.list_view.index if event.item.list_view else None
+        view = self.query_one("#notes", ListView)
+        index = view.index if view.index is not None else None
         visible = self._visible_notes()
         if index is not None and 0 <= index < len(visible):
             self._show_note(visible[index])
@@ -376,7 +377,9 @@ class RaphaelTUI(App):
         notes: list[Note] = []
         for item in view.children:
             label = item.query_one(Label)
-            text = label.renderable
+            text = getattr(label, "renderable", None)
+            if text is None:
+                text = str(label)
             raw = text.plain if isinstance(text, Text) else str(text)
             note_id = raw.split("  ")[0].strip()
             note = next((n for n in self._notes if n.id == note_id), None)

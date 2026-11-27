@@ -8,6 +8,7 @@ bare text (``rph "ide"``) and ``rph ask "..."``.
 from __future__ import annotations
 
 import sys
+import os
 from pathlib import Path
 from typing import Optional
 
@@ -29,6 +30,8 @@ from raphael.console import (
     warning,
 )
 from raphael.models import Note
+from raphael.plugins.host import PluginHost, PluginManifest
+from raphael.sandbox import SandboxManager
 from raphael.service import Raphael
 from raphael.storage.parsers import ParserError
 from raphael.utils import first_heading, parse_id_list, truncate
@@ -700,6 +703,20 @@ def reindex(
             notice("Vektor dilewati (--no-embed).")
 
 
+def _dummy_manifest() -> PluginManifest:
+    """Minimal manifest for sandbox capability probing (no plugin spawned)."""
+    return PluginManifest(
+        name="doctor-probe",
+        version="0.0.0",
+        description="doctor sandbox probe",
+        author="raphael",
+        license="MIT",
+        raphael_version=">=0.4.0",
+        protocol_version="1.0.0",
+        capabilities={},
+    )
+
+
 @app.command("doctor")
 def doctor() -> None:
     """Diagnose the local stack."""
@@ -752,6 +769,41 @@ def doctor() -> None:
             add("Embed model", embed_ok, llm["embed_model"])
         add("Daemon", service.daemon_running(), service.settings.daemon_url)
         add("Cloud fallback", service.settings.cloud.usable, "enabled" if service.settings.cloud.usable else "disabled")
+
+    # ------------------------------------------------------------------
+    # Plugin subsystem checks
+    # ------------------------------------------------------------------
+    try:
+        host = PluginHost(
+            vault_path=service.settings.vault_dir,
+            db_path=service.settings.db_path,
+        )
+        manifests = host.discover_plugins()
+        add(
+            "Plugin host",
+            True,
+            f"{len(manifests)} plugin ditemukan di {host.plugin_dir}",
+        )
+
+        # Sandbox availability per OS
+        sandbox = SandboxManager()
+        sandbox_result = sandbox.apply(_dummy_manifest(), os.getpid())
+        sandbox_ok = len(sandbox_result.applied) > 0 or len(sandbox_result.skipped) > 0
+        add(
+            "Sandbox",
+            sandbox_ok,
+            f"terapkan: {', '.join(sandbox_result.applied) or '-'} · lewati: {', '.join(sandbox_result.skipped) or '-'}",
+        )
+
+        if manifests:
+            for m in manifests:
+                add(
+                    f"Plugin: {m.name}",
+                    True,
+                    f"v{m.version} · capa: {', '.join(m.capabilities.values())}",
+                )
+    except Exception as exc:  # noqa: BLE001 - doctor must never crash
+        add("Plugin host", False, str(exc))
 
     get_console().print(table)
 

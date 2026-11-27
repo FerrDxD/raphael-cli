@@ -1,0 +1,38 @@
+[plugin]
+name = "scrivener"
+version = "0.1.0"
+description = "Scrivener project import/export plugin for RAPHAEL"
+author = "RAPHAEL Team"
+license = "MIT"
+repository = "https://github.com/FerrDxD/raphael-cli/tree/main/plugins/scrivener"
+raphael_version = ">=0.4.0,<1.0.0"
+protocol_version = "1.0.0"
+min_sandbox_version = "1"
+
+[capabilities]
+retriever = "scrivener_retriever"
+exporter = "scrivener_exporter"
+
+[permissions]
+filesystem_read = ["~/Documents/Scrivener/", "~/Scrivener/"]
+filesystem_write = ["~/.raphael/vault/references/scrivener/"]
+network = []
+
+[resources]
+cpu_percent = 20
+memory_mb = 128
+pids = 5
+timeout_seconds = 30
+
+[entry_points]
+retriever = ["python", "-m", "scrivener.retriever"]
+exporter = ["python", "-m", "scrivener.exporter"]
+
+[i18n]
+description_id = "Integrasi Scrivener untuk impor dan ekspor proyek"
+description_en = "Scrivener project import and export"
+
+[plugin.ui]
+tui_panel_title = "Scrivener Projects"
+tui_panel_icon = "📝"
+tui_panel_default_layout = "left"

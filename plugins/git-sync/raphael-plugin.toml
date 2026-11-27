@@ -1,0 +1,31 @@
+[plugin]
+name = "git-sync"
+version = "0.1.0"
+description = "Git vault sync plugin for RAPHAEL (push/pull/status/resolve via git)"
+author = "RAPHAEL Team"
+license = "MIT"
+repository = "https://github.com/FerrDxD/raphael-cli/tree/main/plugins/git-sync"
+raphael_version = ">=0.4.0,<1.0.0"
+protocol_version = "1.0.0"
+min_sandbox_version = "1"
+
+[capabilities]
+sync = "git_sync"
+
+[permissions]
+filesystem_read = ["~/.raphael/vault/"]
+filesystem_write = ["~/.raphael/vault/"]
+network = ["github.com", "gitlab.com"]
+
+[resources]
+cpu_percent = 10
+memory_mb = 64
+pids = 3
+timeout_seconds = 120
+
+[entry_points]
+sync = ["python", "-m", "git_sync.sync"]
+
+[i18n]
+description_id = "Sinkronisasi vault git untuk RAPHAEL"
+description_en = "Git vault sync for RAPHAEL"

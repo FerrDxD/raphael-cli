@@ -1,0 +1,36 @@
+[plugin]
+name = "academic-cite"
+version = "0.1.0"
+description = "Academic citation synthesis plugin for RAPHAEL (APA & IEEE styles)"
+author = "RAPHAEL Team"
+license = "MIT"
+repository = "https://github.com/FerrDxD/raphael-cli/tree/main/plugins/academic-cite"
+raphael_version = ">=0.4.0,<1.0.0"
+protocol_version = "1.0.0"
+min_sandbox_version = "1"
+
+[capabilities]
+synthesizer = "academic_cite_apa"
+
+[permissions]
+filesystem_read = []
+filesystem_write = ["~/.raphael/vault/synthesized/"]
+network = []
+
+[resources]
+cpu_percent = 30
+memory_mb = 256
+pids = 5
+timeout_seconds = 60
+
+[entry_points]
+synthesizer = ["python", "-m", "academic_cite.synthesizer"]
+
+[i18n]
+description_id = "Plugin sintesis kutipan akademik (gaya APA dan IEEE)"
+description_en = "Academic citation synthesis plugin (APA and IEEE styles)"
+
+[plugin.ui]
+tui_panel_title = "Academic Citations"
+tui_panel_icon = "📖"
+tui_panel_default_layout = "right"
